@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Levante
+GenericName=Calendario
+Keywords=calendario;agenda;eventi;google;
+Comment=Il tuo Google Calendar sul desktop
+Exec=@CARTELLA@/.venv/bin/python @CARTELLA@/main.py
+Path=@CARTELLA@
+Icon=@CARTELLA@/levante.png
+Terminal=false
+Categories=Office;Calendar;
+StartupWMClass=gcal-app

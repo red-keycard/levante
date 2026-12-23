@@ -1,0 +1,5 @@
+PySide6-Essentials>=6.10.1
+google-api-python-client>=2.150
+google-auth>=2.35
+google-auth-oauthlib>=1.2.1
+google-auth-httplib2>=0.2.0

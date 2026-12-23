@@ -1,0 +1,10 @@
+# Dati personali: non vanno mai pubblicati
+credentials.json
+client_secret*.json
+token*.json
+settings.json
+*.tmp
+app.log*
+
+.venv/
+__pycache__/
