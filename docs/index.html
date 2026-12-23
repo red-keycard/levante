@@ -1,10 +1,83 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Levante</title><link rel="icon" href="levante.png">
-<style>body{margin:0;background:#12141c;color:#e9ebf5;font:17px/1.65 system-ui,sans-serif}main{max-width:640px;margin:auto;padding:56px 24px}
-img{width:88px}h1{font-size:34px;margin:12px 0}h2{font-size:20px;margin-top:34px}a{color:#aab1ff}</style></head><body><main>
-<img src="levante.png" alt=""><h1>Levante</h1>
-<p>Levante è un'applicazione per computer Linux che mostra e gestisce Google Calendar. Permette di vedere, creare, modificare ed eliminare eventi e di ricevere avvisi sul desktop.</p>
-<p>È un progetto a uso personale di Matteo Perrone. Non è un servizio pubblico e non è affiliato a Google.</p>
-<p><a href="privacy.html">Norme sulla privacy</a></p>
-<p>Contatti: <a href="mailto:matteoperrone.ncrts22@gmail.com">matteoperrone.ncrts22@gmail.com</a></p></main></body></html>
+<title>Levante, Google Calendar sul desktop Linux</title>
+<meta name="description" content="Levante mostra e gestisce Google Calendar sul desktop Linux: più account, avvisi, trascinamento ed eventi ricorrenti.">
+<meta property="og:title" content="Levante"><meta property="og:description" content="Il tuo Google Calendar sul desktop Linux, in italiano.">
+<meta property="og:image" content="https://mattperry92.github.io/levante/img/settimana.png">
+<link rel="icon" href="levante.png">
+<style>
+:root{--bg:#12141c;--card:#191c27;--line:#2b3045;--text:#e9ebf5;--soft:#a7adc4;--link:#aab1ff;--sun:#ffc45e}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 system-ui,"Noto Sans",sans-serif}
+.w{max-width:1040px;margin:auto;padding:0 24px}
+a{color:var(--link)}a:focus-visible{outline:2px solid var(--sun);outline-offset:3px;border-radius:6px}
+header{padding:64px 0 0;background:linear-gradient(#262d6e,#4a3f78 55%,var(--bg))}
+header .w{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center}
+header img.logo{width:132px;height:132px}
+h1{font-size:clamp(44px,8vw,72px);line-height:1;margin:0 0 10px;letter-spacing:-.03em}
+header p{font-size:20px;margin:0;max-width:34em}
+.go{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
+.b{display:inline-block;padding:11px 20px;border-radius:10px;border:1px solid #6a72a8;color:var(--text);text-decoration:none;font-weight:600}
+.b:hover{background:#ffffff1a}.b.p{background:var(--sun);border-color:var(--sun);color:#1b2050}.b.p:hover{background:#ffd384}
+.hero{margin-top:48px}
+img.s{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:12px}
+section{padding:64px 0 0}h2{font-size:30px;line-height:1.2;margin:0 0 20px;letter-spacing:-.01em}h3{font-size:18px;margin:0 0 4px}
+dl{display:grid;grid-template-columns:repeat(2,1fr);gap:26px 40px;margin:0}dt{font-weight:650;font-size:18px}dd{margin:4px 0 0;color:var(--soft)}
+.two{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;margin-top:40px}
+figure{margin:0}figcaption{color:var(--soft);font-size:15px;margin-top:8px}
+ol.steps{padding-left:1.3em;margin:0}ol.steps>li{margin-bottom:26px;padding-left:6px}ol.steps>li::marker{color:var(--sun);font-weight:700}
+li li{margin:4px 0}
+pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:15px;margin:10px 0 0}
+code,kbd{font-family:ui-monospace,"Noto Sans Mono",monospace}:not(pre)>code,kbd{background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:.88em;white-space:nowrap}
+.use{display:grid;grid-template-columns:1fr 360px;gap:44px;align-items:start}
+table{border-collapse:collapse;width:100%}td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}td:first-child{font-weight:600}
+.soft{color:var(--soft)}
+footer{margin-top:72px;border-top:1px solid var(--line);padding:26px 0 48px;color:var(--soft);font-size:15px}
+@media(max-width:760px){header{padding-top:40px}header .w,.use,.two,dl{grid-template-columns:1fr}header img.logo{width:92px;height:92px}section{padding-top:48px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style></head><body>
+<header><div class="w"><img class="logo" src="levante.png" alt=""><div>
+<h1>Levante</h1><p>Il tuo Google Calendar sul desktop Linux, in italiano e senza tenere aperto il browser.</p>
+<div class="go"><a class="b p" href="https://github.com/MattPerry92/levante/archive/refs/heads/main.zip">Scarica Levante</a><a class="b" href="#installazione">Come si installa</a><a class="b" href="https://github.com/MattPerry92/levante">Codice su GitHub</a></div>
+</div></div><div class="w hero"><img class="s" src="img/settimana.png" width="1280" height="800" alt="Vista settimanale di Levante con eventi personali e di lavoro in colori diversi"></div></header>
+<main class="w">
+<section id="funzioni"><h2>Cosa sa fare</h2><dl>
+<div><dt>Più account insieme</dt><dd>Calendari personali e di lavoro nella stessa finestra, ognuno con il suo colore.</dd></div>
+<div><dt>Avvisi sul desktop</dt><dd>Segue quelli impostati su Google Calendar, oppure un anticipo uguale per tutti.</dd></div>
+<div><dt>Tutto con il mouse</dt><dd>Trascini un evento per spostarlo, il bordo per cambiarne la durata, uno spazio vuoto per crearne uno.</dd></div>
+<div><dt>Eventi ricorrenti</dt><dd>Ogni giorno, settimana, mese o anno. Modifichi una data sola o tutta la serie.</dd></div>
+<div><dt>Sempre a portata di clic</dt><dd>Un'icona vicino all'orologio mostra i prossimi impegni, anche a finestra chiusa.</dd></div>
+<div><dt>Sincronizzato con Google</dt><dd>Si aggiorna ogni 5 minuti. Ciò che salvi qui arriva anche sul telefono, senza server intermedi.</dd></div>
+</dl><div class="two">
+<figure><img class="s" src="img/mese.png" width="1280" height="800" loading="lazy" alt="Vista mensile di dicembre"><figcaption>Il mese a colpo d'occhio</figcaption></figure>
+<figure><img class="s" src="img/agenda.png" width="1280" height="800" loading="lazy" alt="Vista agenda con gli eventi divisi per giorno"><figcaption>L'agenda dei prossimi 30 giorni</figcaption></figure>
+</div></section>
+<section id="installazione"><h2>Come si installa</h2>
+<p class="soft">Serve una distribuzione Linux recente a 64 bit con Python 3.11 o successivo. Levante è stato usato su Ubuntu 26.04 con KDE Plasma.</p>
+<ol class="steps">
+<li><h3>Scarica Levante</h3>Dal terminale, oppure con il pulsante in alto: in quel caso estrai lo zip nella tua Home e rinomina la cartella in <code>levante</code>.<pre>git clone https://github.com/MattPerry92/levante.git ~/levante</pre></li>
+<li><h3>Crea le tue credenziali Google</h3>Levante non ne include: ognuno usa le proprie, gratuite.<ol type="a">
+<li>Nella <a href="https://console.cloud.google.com/">Google Cloud Console</a> crea un progetto e abilita <strong>Google Calendar API</strong>.</li>
+<li>In <strong>Google Auth Platform</strong> completa la configurazione con pubblico <strong>Esterno</strong> e aggiungi il tuo Gmail agli <strong>utenti di prova</strong>.</li>
+<li>In <strong>Client</strong> crea un client <strong>App desktop</strong> e scarica il file JSON.</li>
+<li>Rinominalo <code>credentials.json</code> e mettilo nella cartella di Levante.</li></ol></li>
+<li><h3>Lancia l'installazione</h3>Aggiunge Levante al menu delle applicazioni.<pre>cd ~/levante
+bash installa.sh</pre></li>
+<li><h3>Apri Levante e accedi</h3>Nel browser scegli l'account e concedi l'accesso. Google avvisa che l'app non è verificata: prosegui solo se come sviluppatore è indicato il tuo indirizzo.</li>
+</ol></section>
+<section id="uso"><h2>Come si usa</h2><div class="use"><div><table>
+<tr><td>Nuovo evento</td><td><kbd>Ctrl+N</kbd> o doppio clic su uno spazio vuoto</td></tr>
+<tr><td>Modificare</td><td>Clic sull'evento</td></tr>
+<tr><td>Spostare</td><td>Trascina l'evento, <kbd>Esc</kbd> per rinunciare</td></tr>
+<tr><td>Cambiare vista</td><td><kbd>Ctrl+1</kbd> <kbd>Ctrl+2</kbd> <kbd>Ctrl+3</kbd></td></tr>
+<tr><td>Indietro, avanti</td><td><kbd>Alt+←</kbd> <kbd>Alt+→</kbd></td></tr>
+<tr><td>Tornare a oggi</td><td><kbd>Ctrl+T</kbd></td></tr>
+<tr><td>Aggiornare subito</td><td><kbd>F5</kbd></td></tr>
+<tr><td>Uscire del tutto</td><td><kbd>Ctrl+Q</kbd></td></tr></table>
+<p>Altri account si collegano da <strong>Aggiungi account</strong>, in basso a sinistra. Avvisi e avvio insieme al computer si regolano dall'ingranaggio.</p>
+<p>Qualcosa non va? Guarda i <a href="https://github.com/MattPerry92/levante#problemi-comuni">problemi comuni</a> e i <a href="https://github.com/MattPerry92/levante#limiti-noti">limiti noti</a>.</p></div>
+<img class="s" src="img/evento.png" loading="lazy" alt="Finestra per creare un evento che si ripete ogni settimana"></div></section>
+</main>
+<footer><div class="w">Levante è un progetto personale di Matteo Perrone, non affiliato a Google. Google Calendar è un marchio di Google LLC.<br>
+<a href="privacy.html">Norme sulla privacy</a> · <a href="mailto:matteoperrone.ncrts22@gmail.com">matteoperrone.ncrts22@gmail.com</a></div></footer>
+</body></html>
