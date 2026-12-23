@@ -11,14 +11,23 @@ Levante mostra e gestisce Google Calendar da una finestra nativa, senza tenere a
 
 ## Funzioni
 
+- **Cerca o crea** (`Ctrl+K`): scrivi «cena con Giulia venerdì alle 20» e l'evento è pronto, oppure cerca tra quelli passati e futuri.
+- **Orari liberi**: Levante incrocia tutti i calendari, trova quando sei disponibile e scrive il messaggio da inviare.
+- **Videochiamate**: crea il link Google Meet ed entra con **Partecipa** in Meet, Zoom, Teams e Webex.
+- **Invitati**: li aggiungi all'evento, scegli se avvisarli per email e vedi chi ha accettato.
 - **Tre viste**: Mese, Settimana e Agenda dei prossimi 30 giorni.
 - **Più account Google insieme**, per esempio personale e lavoro, ognuno con i suoi calendari e colori.
-- **Trascinamento**: sposta un evento, cambiane la durata o disegnane uno nuovo con il mouse. Ogni spostamento si può annullare.
+- **Trascinamento**: sposta un evento, cambiane la durata o disegnane uno nuovo con il mouse. Spostamenti ed eliminazioni si possono annullare.
 - **Eventi ricorrenti**: ogni giorno, settimana, mese o anno. Si modifica una sola data o tutta la serie.
 - **Avvisi sul desktop**: quelli impostati su Google Calendar, oppure un anticipo uguale per tutti gli eventi.
 - **Icona vicino all'orologio**, con i prossimi impegni.
 - **Sincronizzazione automatica** ogni 5 minuti, o subito con `F5`.
+- **Consultabile senza internet**: gli ultimi eventi letti restano sul computer.
 - **Nessun server intermedio**: i dati passano solo tra il tuo computer e Google.
+
+| Cerca o crea | Orari liberi |
+|---|---|
+| ![Barra per cercare o creare un evento scrivendo una frase](docs/img/cerca.png) | ![Finestra che propone gli orari liberi](docs/img/orari.png) |
 
 | Mese | Agenda |
 |---|---|
@@ -77,6 +86,8 @@ Accessi e preferenze restano.
 | Azione | Come |
 |---|---|
 | Nuovo evento | **Nuovo evento**, `Ctrl+N`, o doppio clic su uno spazio vuoto |
+| Cercare, o creare scrivendo una frase | `Ctrl+K` |
+| Trovare orari liberi | `Ctrl+L` |
 | Aprire o modificare | Clic sull'evento |
 | Spostare | Trascina l'evento (`Esc` per rinunciare) |
 | Cambiare durata | Nella vista Settimana, trascina il bordo inferiore |
@@ -87,6 +98,7 @@ Accessi e preferenze restano.
 | Aggiornare subito | `F5` |
 | Uscire del tutto | `Ctrl+Q` |
 
+- **Frasi che capisce**: «riunione domani dalle 15 alle 16:30», «yoga ogni lunedì e giovedì alle 18:30 per un'ora», «vacanza dal 3 al 8 gennaio», «pranzo oggi alle 13 @ Trattoria». Prima di salvare puoi controllare tutto.
 - **Altri account**: premi **Aggiungi account** in basso a sinistra.
 - **Avvisi e avvio automatico**: si regolano dall'ingranaggio. Levante parte insieme al computer, ma puoi disattivarlo.
 - **Finestra chiusa**: l'app resta attiva per gli avvisi. Clic sull'icona vicino all'orologio per riaprirla, clic destro per i prossimi impegni.
@@ -107,12 +119,13 @@ Accessi e preferenze restano.
 
 - Di un evento ricorrente si modifica una data o tutta la serie, non «da questa data in poi».
 - Un evento non si può spostare da un account a un altro.
-- Gli invitati non ricevono email quando crei, modifichi o elimini un evento da qui.
-- Senza connessione si vedono solo gli eventi già caricati e non si può salvare.
+- Agli inviti ricevuti si risponde da Google Calendar.
+- La ricerca copre gli ultimi 5 anni e i prossimi 2, nei calendari spuntati.
+- Senza connessione si consultano gli ultimi eventi letti, ma non si può salvare.
 - Gli avvisi riguardano i calendari spuntati e arrivano solo se l'app è attiva.
 
 ## Privacy
 
-`credentials.json` e i file `token*.json` danno accesso al tuo calendario: restano sul tuo computer, sono esclusi da Git e non vanno condivisi. Leggi le [norme sulla privacy](https://mattperry92.github.io/levante/privacy.html).
+`credentials.json` e i file `token*.json` danno accesso al tuo calendario e `cache.json` contiene gli ultimi eventi letti: restano sul tuo computer, sono esclusi da Git e non vanno condivisi. Leggi le [norme sulla privacy](https://mattperry92.github.io/levante/privacy.html).
 
 Levante è un progetto personale di Matteo Perrone, non affiliato a Google. Google Calendar è un marchio di Google LLC.

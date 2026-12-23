@@ -1,11 +1,12 @@
 """Icona vicino all'orologio: prossimi impegni, avvisi, apertura e uscita."""
 from datetime import timedelta
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from models import now
-from ui.theme import app_icon
+from ui.theme import app_icon, icon
 
 
 class Tray(QObject):
@@ -49,11 +50,16 @@ class Tray(QObject):
         for e in events[:8]:
             hour = "" if e.is_bar else f"{e.start:%H:%M}  "
             rows.append((e.first_day > t.date(), hour + e.title[:48].replace("&", "&&"), e))
-        state = (t.date(), [(a, b) for a, b, _ in rows])
+        call = next((e for e in events if e.link and not e.all_day and e.start - timedelta(minutes=10) <= t), None)
+        state = (t.date(), [(a, b) for a, b, _ in rows], call and call.link)
         if state == self._shown:       # il menu si rifà solo se cambia qualcosa
             return
         self._shown = state
         self.menu.clear()
+        if call:
+            self.menu.addAction(icon("video"), f"Partecipa: {call.title[:40]}".replace("&", "&&")).triggered.connect(
+                lambda _=False, u=call.link: QDesktopServices.openUrl(QUrl(u)))
+            self.menu.addSeparator()
         for tomorrow, head in ((False, "Oggi"), (True, "Domani")):
             group = [(label, e) for is_t, label, e in rows if is_t == tomorrow]
             if group or not tomorrow:

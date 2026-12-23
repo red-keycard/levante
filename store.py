@@ -1,15 +1,18 @@
 """Account, cache degli eventi e sincronizzazione in background."""
+import json
+import os
 import queue
 import time
-from dataclasses import replace
-from datetime import date, timedelta
+from dataclasses import asdict, replace
+from datetime import date, datetime, timedelta
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
 
 from auth import AppError, Auth, LoginNeeded, OfflineError
+import config
 from calendar_api import CalendarClient
-from config import SYNC_MINUTES, TOKEN_FILE, log
-from models import Event, add_months, months_between, now, sort_key, today
+from config import SYNC_MINUTES, TOKEN_FILE, TZ, log
+from models import Calendar, Event, add_months, months_between, now, sort_key, today
 
 UPCOMING = 29   # giorni sempre caricati, per gli avvisi e l'icona vicino all'orologio
 
@@ -81,7 +84,12 @@ class Store(QObject):
         self.accounts, self._retired = {}, []
         for a in settings.get("account", [{"key": "", "email": ""}]):
             self._open(a["key"], a["email"])
+        self.trash = []            # eliminazioni ancora annullabili
+        self._searches = 0
+        self._restore()
         self.browser_opened.connect(self._browser)
+        self.save_timer = QTimer(self, interval=4_000, singleShot=True)
+        self.save_timer.timeout.connect(self._save_cache)
         self.timer = QTimer(self, interval=SYNC_MINUTES * 60_000)
         self.timer.timeout.connect(self.refresh)
         # Senza rete si riprova più spesso, così dopo una sospensione torna subito a posto
@@ -99,12 +107,53 @@ class Store(QObject):
         """Chiude i thread. Falso se qualcuno non ha finito in tempo."""
         self.timer.stop()
         self.offline_timer.stop()
+        for item in list(self.trash):
+            self.commit(item)
+        self._save_cache()
         self.generation += 1
         for acc in self.accounts.values():
             acc.client.auth.close()
             acc.worker.jobs.put(None)
         limit = 30_000 if self.pending_writes else 2_500
         return all([acc.worker.wait(limit) for acc in [*self.accounts.values(), *self._retired]])
+
+    # --- copia locale, per l'avvio immediato e la consultazione senza internet ---
+    def _save_cache(self):
+        if not any(a.loaded for a in self.accounts.values()):
+            return
+        data = {"versione": 1, "calendari": [asdict(c) for c in self.calendars.values()],
+                "mesi": [[c, m.isoformat(), [asdict(e) for e in evs if not e.id.startswith("tmp-")]]
+                         for (c, m), (_t, evs) in self.cache.items()]}
+        tmp = config.CACHE_FILE.with_suffix(".tmp")
+        try:
+            tmp.unlink(missing_ok=True)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, default=lambda d: d.isoformat())
+            os.replace(tmp, config.CACHE_FILE)
+        except OSError:
+            log.warning("Impossibile salvare la copia locale")
+
+    def _restore(self):
+        try:
+            data = json.loads(config.CACHE_FILE.read_text("utf-8"))
+            if data["versione"] != 1:
+                return
+            cals = [Calendar(**c | {"reminders": tuple(c["reminders"])}) for c in data["calendari"]]
+            cals = {c.id: c for c in cals if c.account in self.accounts}
+            cache = {}
+            for cal, month, evs in data["mesi"]:
+                if cal in cals:
+                    cache[cal, date.fromisoformat(month)] = (0, [Event(**e | {
+                        "start": datetime.fromisoformat(e["start"]).astimezone(TZ),
+                        "end": datetime.fromisoformat(e["end"]).astimezone(TZ),
+                        "reminders": None if e["reminders"] is None else tuple(map(tuple, e["reminders"])),
+                        "recurrence": tuple(e["recurrence"]), "attendees": tuple(e["attendees"])}) for e in evs])
+            self.calendars, self.cache = cals, cache
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError):
+            log.warning("Copia locale illeggibile: verrà ricreata")
 
     # --- account ---
     def _open(self, key, email):
@@ -147,6 +196,7 @@ class Store(QObject):
         self.calendars = {c: cal for c, cal in self.calendars.items() if c not in gone}
         self.cache = {k: v for k, v in self.cache.items() if k[0] not in gone}
         self._save_accounts()
+        config.CACHE_FILE.unlink(missing_ok=True)   # niente tracce dell'account rimosso
         self.calendars_changed.emit()
         self.events_changed.emit()
         self._report()
@@ -170,19 +220,24 @@ class Store(QObject):
         self._load()
 
     # --- coda dei lavori ---
-    def _submit(self, acc, fn, callback):
-        self.pending += 1
-        self.status.emit("sync", "Sincronizzazione…")
+    def _submit(self, acc, fn, callback, quiet=False):
+        """quiet: lavoro che non riguarda la sincronizzazione (ricerca, dettagli)."""
+        if not quiet:
+            self.pending += 1
+            self.status.emit("sync", "Sincronizzazione…")
 
         def guarded(result, error):
             if self.accounts.get(acc.key) is acc:   # account rimosso nel frattempo
                 callback(result, error)
-        acc.worker.jobs.put((fn, guarded))
+        acc.worker.jobs.put((fn, (guarded, quiet)))
 
     @Slot(object, object, object)
     def _job_done(self, callback, result, error):
+        fn, quiet = callback
+        if quiet:
+            return fn(result, error)
         self.pending -= 1
-        callback(result, error)
+        fn(result, error)
         self._report()
 
     def _fail(self, acc, error):
@@ -204,6 +259,7 @@ class Store(QObject):
             self.problem.emit(name + str(e))
         elif not self.pending:
             self.problem.emit("")
+            self.save_timer.start()
             self.status.emit("ok", f"Aggiornato alle {now():%H:%M}" if self.accounts else "Nessun account")
 
     # --- lettura ---
@@ -266,7 +322,7 @@ class Store(QObject):
             wanted |= set(months_between(*self.range))
         for cal_id, cal in self.calendars.items():
             acc = self.accounts[cal.account]
-            if acc.error or not self.is_visible(cal_id):
+            if acc.error or not acc.loaded or not self.is_visible(cal_id):
                 continue
             groups = []            # mesi consecutivi: una sola richiesta
             for m in sorted(wanted):
@@ -303,7 +359,40 @@ class Store(QObject):
                     for e in self.cache.get((cal_id, m), (0, []))[1]:
                         if e.first_day < end and e.last_day >= start:
                             found[cal_id, e.id] = e
+        for ev, series, _n in self.trash:
+            for k in [k for k, e in found.items() if k[0] == ev.calendar_id and (
+                    e.id == ev.id or (series and e.recurring_id and e.recurring_id == (ev.recurring_id or ev.id)))]:
+                del found[k]
         return sorted(found.values(), key=sort_key)
+
+    def is_complete(self, start: date, end: date) -> bool:
+        """Vero se il periodo è stato letto da Google per tutti i calendari mostrati."""
+        return bool(self.calendars) and all((c, m) in self.cache for c in self.calendars if self.is_visible(c)
+                                            for m in months_between(start, end))
+
+    def search(self, text, callback):
+        """Cerca su Google nei calendari mostrati; callback(eventi, calendari ancora da leggere, errore)."""
+        self._searches += 1
+        turn, t = self._searches, today()
+        cals = [c for c in self.calendars.values() if self.is_visible(c.id)]
+        left = len(cals)
+
+        def got(events, error):
+            nonlocal left
+            left -= 1
+            if turn == self._searches:
+                callback(events or [], left, error)
+        for c in cals:
+            acc = self.accounts[c.account]
+            if acc.error or not acc.loaded:
+                got([], acc.error or OfflineError())
+            else:
+                self._submit(acc, lambda a=acc, i=c.id: a.client.search(
+                    i, text, add_months(t, -60), add_months(t, 24)) if turn == self._searches else None,
+                    got, quiet=True)
+
+    def stop_search(self):
+        self._searches += 1
 
     def color(self, ev):
         cal = self.calendars.get(ev.calendar_id)
@@ -316,7 +405,7 @@ class Store(QObject):
     def fetch_series(self, ev, callback):
         """Legge l'evento che descrive la serie; callback(evento, errore)."""
         acc = self.accounts[self.calendars[ev.calendar_id].account]
-        self._submit(acc, lambda: acc.client.series(ev), callback)
+        self._submit(acc, lambda: acc.client.series(ev), callback, quiet=True)
 
     # --- scrittura ---
     def create(self, draft):
@@ -334,8 +423,25 @@ class Store(QObject):
         self._write(lambda c: c.update(original, draft), {original.calendar_id, draft.calendar_id},
                     None if series else original.id, shown)
 
-    def delete(self, ev, whole_series=False):
-        self._write(lambda c: c.delete(ev, whole_series), {ev.calendar_id}, ev.id, None)
+    def delete(self, ev, whole_series=False, notify=False):
+        self._write(lambda c: c.delete(ev, whole_series, notify), {ev.calendar_id}, ev.id, None)
+
+    def discard(self, ev, whole_series=False, notify=False):
+        """Nasconde subito l'evento; su Google viene eliminato solo con commit()."""
+        item = (ev, whole_series, notify)
+        self.trash.append(item)
+        self.events_changed.emit()
+        return item
+
+    def restore(self, item):
+        if item in self.trash:
+            self.trash.remove(item)
+            self.events_changed.emit()
+
+    def commit(self, item):
+        if item in self.trash:
+            self.trash.remove(item)
+            self.delete(*item)
 
     def _write(self, fn, cal_ids, old_id, shown):
         """Mostra subito il risultato e lo invia a Google; se fallisce torna com'era."""

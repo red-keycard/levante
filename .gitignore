@@ -3,6 +3,7 @@ credentials.json
 client_secret*.json
 token*.json
 settings.json
+cache.json
 *.tmp
 app.log*
 

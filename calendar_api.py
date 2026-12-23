@@ -1,6 +1,9 @@
 """Chiamate alla Google Calendar API v3."""
 import json
+import re
+import uuid
 from datetime import date, datetime
+from urllib.parse import urlsplit
 
 from auth import AppError, LoginNeeded, OfflineError
 from config import TZ, TZ_NAME, log
@@ -36,6 +39,26 @@ def translate(err) -> AppError:
     return AppError("Si è verificato un problema con Google Calendar. I dettagli sono in app.log.")
 
 
+# Solo servizi noti: un indirizzo qualsiasi nella descrizione non diventa un pulsante
+CALL_HOSTS = ("meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "webex.com", "whereby.com")
+
+
+def call_link(raw: dict) -> str:
+    """Indirizzo della videochiamata, dai dati di Google o dal testo dell'evento."""
+    points = raw.get("conferenceData", {}).get("entryPoints", ())
+    found = [raw.get("hangoutLink", "")] + [p.get("uri", "") for p in points if p.get("entryPointType") == "video"]
+    found += re.findall(r"https://[^\s<>\"']+", f"{raw.get('location', '')} {raw.get('description', '')}")
+    for url in found:
+        try:
+            u = urlsplit(url.replace("&amp;", "&").rstrip(".,;)"))
+            host = u.hostname or ""
+        except ValueError:
+            continue
+        if u.scheme == "https" and len(u.path) > 1 and any(host == h or host.endswith("." + h) for h in CALL_HOSTS):
+            return u.geturl()
+    return ""
+
+
 def parse_event(raw: dict, calendar_id: str) -> Event | None:
     if raw.get("status") == "cancelled" or "start" not in raw:
         return None
@@ -55,6 +78,9 @@ def parse_event(raw: dict, calendar_id: str) -> Event | None:
         recurrence=tuple(raw.get("recurrence", ())),
         declined=any(a.get("self") and a.get("responseStatus") == "declined"
                      for a in raw.get("attendees", ())),
+        free=raw.get("transparency") == "transparent",
+        link=call_link(raw), attendees=tuple(raw.get("attendees", ())),
+        can_invite=raw.get("organizer", {}).get("self", False) and not raw.get("attendeesOmitted", False),
         locked=raw.get("eventType", "default") != "default")
 
 
@@ -68,6 +94,15 @@ def _reminders_body(value) -> dict:
     if value is None:
         return {"useDefault": True}
     return {"useDefault": False, "overrides": [{"method": m, "minutes": n} for m, n in value]}
+
+
+def _new_meet():
+    return {"createRequest": {"requestId": uuid.uuid4().hex, "conferenceSolutionKey": {"type": "hangoutsMeet"}}}
+
+
+def _extra(d: Draft) -> dict:
+    """Parametri della richiesta: email agli invitati ed eventuale link Meet."""
+    return {"sendUpdates": "all" if d.notify else "none"} | ({"conferenceDataVersion": 1} if d.add_meet else {})
 
 
 def _when(moment: datetime, all_day: bool, patch: bool) -> dict:
@@ -88,8 +123,21 @@ def build_body(d: Draft, original: Event | None = None) -> dict:
                 "reminders": _reminders_body(d.reminders)}
         if d.recurrence:
             body["recurrence"] = list(d.recurrence)
+        if d.attendees:
+            body["attendees"] = [{"email": x} for x in d.attendees]
+        if d.add_meet:
+            body["conferenceData"] = _new_meet()
         return body
     body = {}
+    if d.attendees is not None:
+        # Chi era già invitato conserva la sua risposta; le sale prenotate restano
+        old = {a.get("email", "").lower(): a for a in original.attendees}
+        people = [old.get(x.lower(), {"email": x}) for x in d.attendees]
+        people += [a for a in original.attendees if a.get("resource") and a not in people]
+        if people != list(original.attendees):
+            body["attendees"] = people
+    if d.add_meet:
+        body["conferenceData"] = _new_meet()
     if d.title != original.title:
         body["summary"] = d.title
     if d.location != original.location:
@@ -182,27 +230,34 @@ class CalendarClient:
             if not page:
                 return out
 
+    def search(self, calendar_id: str, text: str, start: date, end: date) -> list[Event]:
+        res = self._run(lambda s: s.events().list(
+            calendarId=calendar_id, q=text, timeMin=midnight(start).isoformat(),
+            timeMax=midnight(end).isoformat(), singleEvents=True, orderBy="startTime",
+            timeZone=TZ_NAME, maxResults=2500), 3)
+        return [ev for raw in res.get("items", []) if (ev := parse_event(raw, calendar_id))]
+
     def series(self, ev: Event) -> Event:
         """L'evento che descrive l'intera serie, con la regola di ripetizione."""
         return parse_event(self._run(lambda s: s.events().get(
             calendarId=ev.calendar_id, eventId=ev.recurring_id), 3), ev.calendar_id)
 
     def create(self, draft: Draft):
-        self._run(lambda s: s.events().insert(calendarId=draft.calendar_id, body=build_body(draft), sendUpdates="none"))
+        self._run(lambda s: s.events().insert(calendarId=draft.calendar_id, body=build_body(draft), **_extra(draft)))
         log.info("Evento creato")
 
     def update(self, original: Event, draft: Draft):
         if draft.calendar_id != original.calendar_id:
             self._run(lambda s: s.events().move(
                 calendarId=original.calendar_id, eventId=original.id, destination=draft.calendar_id,
-                sendUpdates="none"))
+                sendUpdates="all" if draft.notify else "none"))
         body = build_body(draft, original)
         if body:
             self._run(lambda s: s.events().patch(
-                calendarId=draft.calendar_id, eventId=original.id, body=body, sendUpdates="none"))
+                calendarId=draft.calendar_id, eventId=original.id, body=body, **_extra(draft)))
         log.info("Evento modificato")
 
-    def delete(self, ev: Event, whole_series: bool):
+    def delete(self, ev: Event, whole_series: bool, notify: bool = False):
         target = ev.recurring_id if whole_series and ev.recurring_id else ev.id
-        self._run(lambda s: s.events().delete(calendarId=ev.calendar_id, eventId=target, sendUpdates="none"))
+        self._run(lambda s: s.events().delete(calendarId=ev.calendar_id, eventId=target, sendUpdates="all" if notify else "none"))
         log.info("Evento eliminato")

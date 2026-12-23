@@ -1,8 +1,9 @@
 """Finestra principale: barra superiore, viste e collegamento con i dati."""
+from dataclasses import replace
 from datetime import datetime, time, timedelta
 
-from PySide6.QtCore import QTimer
-from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut
+from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtGui import QActionGroup, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMainWindow,
                                QMenu, QMessageBox, QPushButton, QStackedWidget, QSystemTrayIcon,
                                QToolButton, QVBoxLayout, QWidget)
@@ -13,7 +14,9 @@ from settings import set_autostart
 from ui.agenda_view import DAYS, AgendaView
 from ui.event_dialog import EventDialog
 from ui.month_view import MonthView
+from ui.palette import Palette
 from ui.sidebar import Sidebar
+from ui.slots_dialog import SlotsDialog
 from ui.theme import crossfade, icon
 from ui.tray import Tray
 from ui.week_view import WeekView
@@ -27,8 +30,8 @@ class MainWindow(QMainWindow):
         self.settings, self.tray, self._quitting = settings, None, False
         self.store, self.date, self._day = store, today(), today()
         self.setWindowTitle("Levante")
-        self.setMinimumSize(1050, 620)
-        self.resize(1280, 820)
+        self.setMinimumSize(1140, 620)
+        self.resize(1300, 840)
 
         self.sidebar = Sidebar(store)
         self.month, self.week, self.agenda = MonthView(store), WeekView(store), AgendaView(store)
@@ -49,6 +52,11 @@ class MainWindow(QMainWindow):
         row.addWidget(self.sidebar)
         row.addWidget(main, 1)
         self.setCentralWidget(root)
+        self.palette_bar = Palette(store, self)
+        self.palette_bar.create.connect(self._quick)
+        self.palette_bar.open_event.connect(self._found)
+        self.sidebar.find_slots.connect(self.find_slots)
+        store.events_changed.connect(self._update_join)
 
         self.sidebar.new_event.connect(self.new_event)
         self.sidebar.date_picked.connect(self.go)
@@ -63,7 +71,8 @@ class MainWindow(QMainWindow):
         store.status.connect(self._status)
         store.problem.connect(self._problem)
         store.write_failed.connect(self._write_failed)
-        for keys, fn in (("Ctrl+N", self.new_event), ("Ctrl+Q", self.quit), ("F5", store.retry), ("Ctrl+T", self.go_today),
+        for keys, fn in (("Ctrl+N", self.new_event), ("Ctrl+Q", self.quit), ("Ctrl+K", self.palette_bar.open),
+                         ("Ctrl+F", self.palette_bar.open), ("Ctrl+L", self.find_slots), ("F5", store.retry), ("Ctrl+T", self.go_today),
                          ("Alt+Left", lambda: self.step(-1)), ("Alt+Right", lambda: self.step(1)),
                          ("Ctrl+1", lambda: self.show_view(MONTH)), ("Ctrl+2", lambda: self.show_view(WEEK)),
                          ("Ctrl+3", lambda: self.show_view(AGENDA))):
@@ -92,11 +101,20 @@ class MainWindow(QMainWindow):
         self.title = QLabel(objectName="period")
         lay.addWidget(self.title)
         lay.addStretch()
+        self.join = QPushButton(icon("video"), "", objectName="join")
+        self.join.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self._call.link)))
+        self.join.hide()
+        self._call = None
+        lay.addWidget(self.join)
+        lay.addSpacing(6)
         self.dot = QLabel(objectName="dot")
         self.dot.setFixedSize(8, 8)
         self.status_label = QLabel(objectName="hint")
         lay.addWidget(self.dot)
         lay.addWidget(self.status_label)
+        s = QToolButton(icon=icon("search"), toolTip="Cerca o crea un evento (Ctrl+K)")
+        s.clicked.connect(lambda: self.palette_bar.open())
+        lay.addWidget(s)
         r = QToolButton(icon=icon("refresh"), toolTip="Aggiorna adesso (F5)")
         r.clicked.connect(self.store.retry)
         lay.addWidget(r)
@@ -162,8 +180,13 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        # Finestra stretta: resta solo il pallino, il testo passa nel suggerimento
-        self.status_label.setVisible(self.width() >= 1180)
+        self._fit()
+
+    def _fit(self):
+        """Finestra stretta: restano le icone, i testi passano nei suggerimenti."""
+        call = not self.join.isHidden()
+        self.status_label.setVisible(self.width() >= (1420 if call else 1260))
+        self.join.setText("  Partecipa" if self.width() >= 1240 else "")
 
     # --- icona vicino all'orologio, apertura e chiusura ---
     def start(self, hidden, tries=0):
@@ -232,6 +255,18 @@ class MainWindow(QMainWindow):
         t.show()
         QTimer.singleShot(7000, t, t.deleteLater)
 
+    def _update_join(self):
+        """Mostra «Partecipa» da 10 minuti prima della chiamata fino alla fine."""
+        t = now()
+        live = [e for e in self.store.events(t.date(), t.date() + timedelta(days=1)) if e.link and not e.all_day
+                and not e.declined and e.start - timedelta(minutes=10) <= t < e.end]
+        self._call = max(live, key=lambda e: e.start, default=None)
+        self.join.setVisible(bool(live))
+        if live:
+            name = self._call.title
+            self.join.setToolTip(f"{name}, {self._call.start:%H:%M}")
+        self._fit()
+
     # --- navigazione ---
     def _sync_view(self):
         """Allinea vista, titolo e calendario piccolo alla data corrente."""
@@ -272,6 +307,7 @@ class MainWindow(QMainWindow):
 
     def _tick(self):
         """A mezzanotte sposta l'evidenziazione sul nuovo giorno."""
+        self._update_join()
         if today() != self._day:
             if self.date == self._day:
                 self.date = today()
@@ -302,10 +338,24 @@ class MainWindow(QMainWindow):
         self.new_at(self.date, min(n.hour + 1, 23) * 60 if self.date == today() else 9 * 60)
 
     def _moved(self, old, new):
-        self.store.update(old, draft_of(new))
+        guests = any(not a.get("self") and not a.get("resource") for a in old.attendees)
+        notify = False
+        if guests and old.can_invite:
+            box = QMessageBox(self)
+            box.setWindowTitle("Evento con invitati")
+            box.setText("Vuoi avvisare gli invitati per email del nuovo orario?")
+            yes = box.addButton("Avvisa", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Non avvisare", QMessageBox.ButtonRole.DestructiveRole)
+            stop = box.addButton("Annulla", QMessageBox.ButtonRole.RejectRole)
+            box.setEscapeButton(stop)
+            box.exec()
+            if box.clickedButton() is stop:
+                return
+            notify = box.clickedButton() is yes
+        self.store.update(old, replace(draft_of(new), notify=notify))
         what = "Durata modificata" if old.start == new.start else "Evento spostato"
         self.toast(what + (" solo per questa data" if old.recurring_id else ""),
-                   lambda: self.store.update(new, draft_of(old)))
+                   lambda: self.store.update(new, replace(draft_of(old), notify=notify)))
 
     def _remove_account(self, key, email):
         box = QMessageBox(self)
@@ -319,16 +369,43 @@ class MainWindow(QMainWindow):
         if box.clickedButton() is yes and key in self.store.accounts:
             self.store.remove_account(key)
 
+    def _ready(self):
+        if any(c.writable for c in self.store.calendars.values()):
+            return True
+        QMessageBox(QMessageBox.Icon.NoIcon, "Levante", "Prima serve l'accesso a Google: i calendari "
+                    "non sono ancora stati caricati.", QMessageBox.StandardButton.Ok, self).exec()
+        return False
+
     def new_at(self, day, minute, length=60):
-        if not any(c.writable for c in self.store.calendars.values()):
-            QMessageBox(QMessageBox.Icon.NoIcon, "Levante", "Prima serve l'accesso a Google: i calendari "
-                        "non sono ancora stati caricati.", QMessageBox.StandardButton.Ok, self).exec()
+        if not self._ready():
             return
         if minute is None:
             args = dict(start=midnight(day), end=midnight(day + timedelta(days=1)), all_day=True)
         else:
             start = datetime.combine(day, time(minute // 60, minute % 60), TZ)
             args = dict(start=start, end=start + timedelta(minutes=length))
+        self._create(**args)
+
+    def _quick(self, q):
+        if not self._ready():
+            return
+        self._create(start=q.start, end=q.end, all_day=q.all_day, title=q.title, location=q.location, rule=q.rule)
+
+    def _found(self, ev):
+        self.go(ev.first_day)
+        self.open_event(ev)
+
+    def find_slots(self):
+        if not self._ready():
+            return
+        dlg = SlotsDialog(self.store, self.settings, self)
+        dlg.exec()
+        choice = dlg.choice
+        dlg.deleteLater()
+        if choice:
+            self.new_at(*choice)
+
+    def _create(self, **args):
         dlg = EventDialog(self.store, self, **args)
         if dlg.exec() and dlg.action == "save":
             self.store.create(dlg.draft)
@@ -342,5 +419,12 @@ class MainWindow(QMainWindow):
             if dlg.action == "save":
                 self.store.update(dlg.ev, dlg.draft)
             elif dlg.action:
-                self.store.delete(dlg.ev, dlg.action == "delete_series")
+                notify = dlg.notify.isChecked() and dlg.ev.can_invite and bool(dlg.ev.attendees)
+                self._delete(dlg.ev, dlg.action == "delete_series" or bool(dlg.ev.recurrence), notify)
         dlg.deleteLater()
+
+    def _delete(self, ev, series, notify):
+        """L'eliminazione parte dopo qualche secondo, così si può ripensarci."""
+        item = self.store.discard(ev, series, notify)
+        self.toast("Serie eliminata" if series else "Evento eliminato", lambda: self.store.restore(item))
+        QTimer.singleShot(7200, self, lambda: self.store.commit(item))

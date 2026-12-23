@@ -84,3 +84,14 @@ QSpinBox::up-arrow { image: url(@ICONE@/up.png); width: 10px; height: 10px; }
 QSpinBox::down-arrow { image: url(@ICONE@/down.png); width: 10px; height: 10px; }
 QPushButton#day { padding: 0; border-radius: 15px; min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; color: #969cb5; }
 QPushButton#day:checked { background: #5563ea; border-color: #5563ea; color: white; }
+
+QPushButton#join { background: #1f6f55; border-color: #2c8a6c; color: white; font-weight: 600; }
+QPushButton#join:hover { background: #27826a; }
+QPushButton#join:focus { border-color: #b8f0dc; }
+QFrame#palette { background: #1b1e2a; border: 1px solid #434a68; border-radius: 14px; }
+QListWidget#results { background: transparent; border: none; outline: none; }
+QListWidget#results::item { padding: 7px 8px; border-radius: 8px; color: #e9ebf5; }
+QListWidget#results::item:selected { background: #39406a; color: white; }
+QListWidget#results::item:hover:!selected { background: #262b3d; }
+QListWidget::indicator { width: 16px; height: 16px; border: 1px solid #6d7cff; border-radius: 4px; background: transparent; }
+QListWidget::indicator:checked { background: #5563ea; image: url(@ICONE@/check.png); }

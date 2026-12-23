@@ -35,6 +35,10 @@ class Event:
     reminders: tuple | None = None   # ((metodo, minuti), ...); None = predefiniti
     recurrence: tuple = ()   # righe RRULE, presenti solo sull'evento che descrive la serie
     declined: bool = False
+    free: bool = False       # segnato come «disponibile»: non occupa tempo
+    link: str = ""           # videochiamata
+    attendees: tuple = ()    # invitati, come li descrive Google
+    can_invite: bool = True  # falso se l'evento è organizzato da altri
     locked: bool = False     # tipi speciali (compleanni, da Gmail...) non modificabili
 
     @property
@@ -65,6 +69,9 @@ class Draft:
     description: str
     reminders: tuple | None = None
     recurrence: tuple = ()
+    attendees: tuple | None = None   # indirizzi email; None = invariati
+    add_meet: bool = False
+    notify: bool = False             # avvisa gli invitati per email
 
 
 def now() -> datetime:

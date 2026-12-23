@@ -70,6 +70,7 @@ class MiniGrid(QWidget):
 
 class Sidebar(QFrame):
     new_event = Signal()
+    find_slots = Signal()
     date_picked = Signal(object)
     remove_account = Signal(str, str)
 
@@ -85,6 +86,10 @@ class Sidebar(QFrame):
         new.setToolTip("Nuovo evento (Ctrl+N)")
         new.clicked.connect(self.new_event)
         root.addWidget(new)
+        slots = QPushButton(icon("clock"), "  Trova orari liberi")
+        slots.setToolTip("Trova quando sei disponibile (Ctrl+L)")
+        slots.clicked.connect(self.find_slots)
+        root.addWidget(slots)
         root.addSpacing(14)
 
         self.grid = MiniGrid()

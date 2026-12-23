@@ -1,8 +1,9 @@
 """Finestra per creare, modificare o consultare un evento."""
+import re
 from datetime import datetime, timedelta
 
-from PySide6.QtCore import QDate, QDateTime, Qt, QTime, Signal
-from PySide6.QtGui import QPainter, QTextCharFormat, QTextDocumentFragment
+from PySide6.QtCore import QDate, QDateTime, Qt, QTime, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QPainter, QTextCharFormat, QTextDocumentFragment
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDateEdit, QDialog, QFormLayout, QFrame, QHBoxLayout,
                                QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QSpinBox,
                                QTimeEdit, QVBoxLayout, QWidget)
@@ -10,8 +11,9 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDateEdit, QDialog, QFor
 from config import TZ
 from models import GIORNI, Draft, midnight
 from recurrence import Rule, monthly_labels, parse, to_rrule
-from ui.theme import MUTED, ColorCheck, pixmap, visible
+from ui.theme import MUTED, ColorCheck, icon, pixmap, visible
 
+RISPOSTE = {"accepted": "accettato", "declined": "rifiutato", "tentative": "forse", "needsAction": "in attesa"}
 UNITS = {"DAILY": ("giorno", "giorni"), "WEEKLY": ("settimana", "settimane"),
          "MONTHLY": ("mese", "mesi"), "YEARLY": ("anno", "anni")}
 TIMED = [(0, "All'inizio"), (5, "5 minuti prima"), (10, "10 minuti prima"), (15, "15 minuti prima"),
@@ -195,7 +197,8 @@ class EventDialog(QDialog):
     """Dopo exec(): action vale 'save', 'delete', 'delete_series' o None.
     L'evento a cui si riferisce l'azione è in self.ev."""
 
-    def __init__(self, store, parent, event=None, start=None, end=None, all_day=False):
+    def __init__(self, store, parent, event=None, start=None, end=None, all_day=False,
+                 title="", location="", rule=None):
         super().__init__(parent)
         self.ev, self.action, self.draft, self.master = event, None, None, None
         self._open = True
@@ -214,6 +217,9 @@ class EventDialog(QDialog):
         root.addWidget(self.title)
         if event and editable and event.recurring_id:
             root.addWidget(self._scope(store), 0, Qt.AlignmentFlag.AlignLeft)
+        self.join = QPushButton(icon("video"), "  Partecipa alla videochiamata", objectName="join", autoDefault=False)
+        self.join.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.ev.link)))
+        root.addWidget(self.join)
         self.note = QLabel(objectName="hint", wordWrap=True)
         root.addWidget(self.note)
 
@@ -223,7 +229,11 @@ class EventDialog(QDialog):
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         root.addLayout(form)
         self.all_day = ColorCheck("Tutto il giorno")
-        form.addRow("", self.all_day)
+        self.meet = ColorCheck("Crea link Google Meet")
+        line = QHBoxLayout()
+        line.addWidget(self.all_day)
+        line.addWidget(self.meet)
+        form.addRow("", line)
         self.d1, self.d2 = DateField(), DateField()
         self.t1, self.t2 = QTimeEdit(displayFormat="HH:mm"), QTimeEdit(displayFormat="HH:mm")
         for name, d, t in (("Inizio", self.d1, self.t1), ("Fine", self.d2, self.t2)):
@@ -250,12 +260,21 @@ class EventDialog(QDialog):
         form.addRow("Avviso", self.reminder)
         self.location = QLineEdit(placeholderText="Indirizzo o link")
         form.addRow("Luogo", self.location)
+        self.guests = QLineEdit(placeholderText="Email separate da una virgola")
+        self.guests.textChanged.connect(self._guests_changed)
+        form.addRow("Invitati", self.guests)
+        self.answers = QLabel(objectName="hint", wordWrap=True)
+        form.addRow("", self.answers)
+        self.notify = ColorCheck("Avvisa gli invitati per email")
+        self.notify.setChecked(True)
+        form.addRow("", self.notify)
         self.description = QPlainTextEdit(placeholderText="Note, dettagli, promemoria")
         self.description.setFixedHeight(84)
         self.description.setTabChangesFocus(True)
         form.addRow("Descrizione", self.description)
         for i in range(1, form.rowCount()):   # etichette allineate alla riga
-            form.itemAt(i, QFormLayout.ItemRole.LabelRole).widget().setFixedHeight(35)
+            if label := form.itemAt(i, QFormLayout.ItemRole.LabelRole):
+                label.widget().setFixedHeight(35 if label.widget().text() else 0)
 
         self.error = QLabel(objectName="error", wordWrap=True)
         self.error.hide()
@@ -282,20 +301,38 @@ class EventDialog(QDialog):
         if event:
             self._fill(event)
         else:
+            self.title.setText(title)
+            self.location.setText(location)
             self._loaded = ("", "", "")
+            self.join.hide()
+            self._guests_changed()
+            self.form.setRowVisible(self.answers, False)
             self._dates(start, end, all_day)
             self._reminders(None)
-            self.repeat.load((), start.date(), False)
+            self.repeat.load((to_rrule(rule, start.date(), all_day),) if rule else (), start.date(), False)
             self.note.hide()
         if not editable:
-            for w in (self.title, self.location, self.description):
+            for w in (self.title, self.location, self.description, self.guests):
                 w.setReadOnly(True)
                 w.setPlaceholderText("")
             for w in (self.all_day, self.d1, self.d2, self.t1, self.t2, self.calendar, self.reminder):
                 w.setEnabled(False)
+            self.meet.hide()
+            self.form.setRowVisible(self.notify, False)
         elif event and event.recurring_id:
             self.calendar.setEnabled(False)   # Google non sposta una sola ricorrenza
-        (self.title if event is None else save if editable else cancel).setFocus()
+        ((save if title else self.title) if event is None else save if editable else cancel).setFocus()
+
+    # --- invitati ---
+    _had_guests, _guest_text = False, ""
+
+    def _emails(self):
+        return tuple(dict.fromkeys(x for x in re.split(r"[\s,;]+", self.guests.text().strip()) if x))
+
+    def _guests_changed(self):
+        """La casella per avvisare compare solo se c'è qualcuno da avvisare."""
+        mine = self.ev is None or self.ev.can_invite
+        self.form.setRowVisible(self.notify, self.editable and mine and (bool(self._emails()) or self._had_guests))
 
     # --- singola data o tutta la serie ---
     def _scope(self, store):
@@ -354,6 +391,18 @@ class EventDialog(QDialog):
     def _fill(self, ev):
         self.ev = ev
         series = bool(ev.recurrence)
+        self.join.setVisible(bool(ev.link))
+        self.meet.setVisible(self.editable and not ev.link)
+        people = [a for a in ev.attendees if not a.get("resource") and a.get("email")]
+        self._had_guests = bool(people)
+        self.guests.setText(", ".join(a["email"] for a in people))
+        self.guests.setReadOnly(not (self.editable and ev.can_invite))
+        self._guest_text = self.guests.text()
+        self.answers.setText("\n".join(
+            f"{a.get('displayName') or a['email']}: {RISPOSTE.get(a.get('responseStatus'), 'in attesa')}"
+            for a in people[:6]) + (f"\ne altri {len(people) - 6}" if len(people) > 6 else ""))
+        self.form.setRowVisible(self.answers, bool(people))
+        self._guests_changed()
         self.title.setText(ev.title)
         self.location.setText(ev.location)
         self.description.setPlainText(self._plain(ev.description))
@@ -444,6 +493,10 @@ class EventDialog(QDialog):
                    "Non hai calendari su cui puoi scrivere." if not self.calendar.currentData() else
                    "La fine deve venire dopo l'inizio." if end < start or (all_day and end == start) else
                    self.repeat.problem() if repeats else "")
+        known = self._guest_text.split(", ")
+        wrong = [x for x in self._emails() if x not in known and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", x)]
+        if not problem and wrong:
+            problem = f"«{wrong[0]}» non è un indirizzo email valido."
         if problem:
             self.error.setText(problem)
             self.error.show()
@@ -463,7 +516,11 @@ class EventDialog(QDialog):
         rules = self.repeat.result(all_day, not ev or ev.all_day == all_day,
                                    not ev or ev.first_day != start.date()) if repeats else ()
         self.draft = Draft(self.calendar.currentData(), title, start, end, all_day, loc, desc,
-                           self._reminder_values[self.reminder.currentIndex()], rules)
+                           self._reminder_values[self.reminder.currentIndex()], rules,
+                           self._emails() if self.guests.text() != self._guest_text else None,
+                           self.meet.isChecked() and not self.meet.isHidden(),
+                           self.notify.isChecked() and bool(self._emails() or self._had_guests)
+                           and (not ev or ev.can_invite))
         self.action = "save"
         self.accept()
 
@@ -483,6 +540,8 @@ class EventDialog(QDialog):
             box.setInformativeText("È un evento ricorrente. Puoi eliminare solo questa data oppure tutta "
                                    "la serie, comprese le date passate.")
             series = box.addButton("Tutta la serie", role.DestructiveRole)
+        if self._had_guests and self.ev.can_invite and self.notify.isChecked():
+            box.setInformativeText((box.informativeText() + "\n\nGli invitati riceveranno un'email.").strip())
         one = box.addButton("Solo questa data" if series else "Elimina", role.DestructiveRole)
         cancel = box.addButton("Annulla", role.RejectRole)
         box.setDefaultButton(cancel)

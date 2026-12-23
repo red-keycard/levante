@@ -55,6 +55,15 @@ def pixmap(name, color=TEXT, size=18) -> QPixmap:
     elif name == "refresh":
         p.drawArc(QRectF(3.5, 3.5, 11, 11), 50 * 16, 285 * 16)
         p.drawPolyline([QPointF(12.9, 1.9), QPointF(12.7, 5), QPointF(9.6, 4.9)])
+    elif name == "search":
+        p.drawEllipse(QPointF(8, 8), 4.4, 4.4)
+        p.drawLine(QPointF(11.4, 11.4), QPointF(14.6, 14.6))
+    elif name == "clock":
+        p.drawEllipse(QPointF(9, 9), 6, 6)
+        p.drawPolyline([QPointF(9, 5.6), QPointF(9, 9), QPointF(11.4, 10.6)])
+    elif name == "video":
+        p.drawRoundedRect(QRectF(2.6, 5, 8.6, 8), 1.8, 1.8)
+        p.drawPolyline([QPointF(11.4, 8.4), QPointF(15.2, 6), QPointF(15.2, 12), QPointF(11.4, 9.6)])
     elif name == "dots":
         p.setBrush(QColor(color))
         p.setPen(Qt.PenStyle.NoPen)

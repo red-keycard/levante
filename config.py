@@ -9,6 +9,7 @@ BASE = Path(__file__).resolve().parent
 CREDENTIALS_FILE = BASE / "credentials.json"
 TOKEN_FILE = BASE / "token.json"
 SETTINGS_FILE = BASE / "settings.json"
+CACHE_FILE = BASE / "cache.json"
 LOG_FILE = BASE / "app.log"
 
 SCOPES = ["https://www.googleapis.com/auth/calendar"]
